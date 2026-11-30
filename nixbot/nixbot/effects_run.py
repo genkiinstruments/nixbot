@@ -91,13 +91,16 @@ async def maybe_run_effects(  # noqa: PLR0913
     if allowed and only is None:
         # Rows a gated pass left (skipped effects, its checks) go.
         await o.drop_effects(build.id_, None)
-    effects = await discover_effects(o, event, build, worktree_path)
+    effects = await discover_effects(o, event, build, worktree_path, credentials)
     if only is None:
         # Dependencies of onEvent effects and of onPush effects that do
         # not run here are built as checks, so a PR breaking them is red.
         gated = [] if allowed or effects is None else list(effects)
         checks = await effect_checks.discover_checks(
-            o, event, build, worktree_path, gated
+            o,
+            build,
+            effect_checks.build_context(o, event, worktree_path, credentials),
+            gated,
         )
         await effect_checks.enqueue_checks(o, event, build, checks or [])
     if effects is None:
@@ -221,9 +224,11 @@ async def discover_effects(
     event: ChangeEvent,
     build: BuildRecord,
     worktree_path: Path,
+    credentials: FetchCredentials | None,
 ) -> dict[str, EffectMeta] | None:
     """The flake's effects, or None when discovery failed. A pure eval of
-    a tree the build already evaluated, so it needs no tokens."""
+    a tree the build already evaluated, so it needs no tokens, only the
+    netrc nix fetches with."""
     ctx = effects_context(
         o.config,
         event.repo,
@@ -232,6 +237,7 @@ async def discover_effects(
         branch=event.branch,
         git_token=None,
         task_token=None,
+        credentials=credentials,
     )
     try:
         # A bad effect DAG (cycle, unknown dependency) fails discovery
@@ -387,6 +393,7 @@ async def _claimed_effect_item(
                     branch=event.branch,
                     git_token=credentials.token if credentials is not None else None,
                     task_token=task_token,
+                    credentials=credentials,
                 )
                 ctx.effect_checkout = checkout
                 # Audiences come from the effect derivation, evaluated by
